@@ -58,14 +58,21 @@ function CuestionarioBase({ nombreCurso }) {
         }
       );
 
-      if (!res.ok) throw new Error(`Error ${res.status}`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(
+          typeof err.detail === 'string'
+            ? err.detail
+            : JSON.stringify(err.detail) || `Error ${res.status}`
+        );
+      }
 
       const data = await res.json();
       console.log('Respuesta API:', data);
       setResultado(data);
     } catch (error) {
       console.error(error);
-      alert('No se pudo obtener la predicción. Intenta de nuevo.');
+      alert(`No se pudo obtener la predicción: ${error.message}`);
     } finally {
       setCargando(false);
     }
@@ -74,8 +81,6 @@ function CuestionarioBase({ nombreCurso }) {
   const info = resultado
     ? ESTILOS[resultado.en_riesgo ? 'riesgo' : 'aprueba']
     : null;
-  const probRiesgo = resultado?.prob_riesgo ?? 0;
-  const probAprueba = resultado?.prob_aprueba ?? 0;
 
   return (
     <div style={styles.container}>
@@ -349,12 +354,6 @@ const styles = {
     fontSize: '14px',
     color: '#374151',
     margin: '8px 0',
-  },
-
-  resultadoProbs: {
-    fontSize: '13px',
-    color: '#6b7280',
-    margin: '4px 0 8px',
   },
 };
 

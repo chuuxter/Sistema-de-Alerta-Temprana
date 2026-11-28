@@ -65,6 +65,8 @@ for ruta in MODELOS_DIR.glob(f"{PREFIJO}*.joblib"):
     MODELOS[clave] = modelo
     COLUMNAS[clave] = columnas
     print(f"Modelo cargado: {curso} ({len(columnas)} columnas)")
+    print(f"  clases de {curso}:", list(getattr(modelo, "classes_", [])))
+    print(f"  columnas de {curso}:", [c.strip() for c in columnas])
 
 if not MODELOS:
     print(f"ATENCIÓN: no se encontraron modelos en {MODELOS_DIR}")
@@ -89,23 +91,31 @@ NIVELES = {
 }
 
 MAPA = {
-    "P2": {"a": None, "b": "Solo con mi mamá", "c": "Solo con mi papá",
-           "d": "Otros (abuelos, tíos, tutor, etc.)"},
-    "P7": {"a": None, "b": "Entre 1 y 2 horas", "c": "Entre 2 y 3 horas",
-           "d": "Más de 3 horas"},
-    "P8": {"a": None, "b": "Dos comidas al día", "c": "Tres comidas al día",
-           "d": "Cuatro o más comidas al día"},
+    "P2": {"a": "Con mi papá y mi mamá", "b": "Solo con mi mamá",
+           "c": "Solo con mi papá",
+           "d": None},  # "Otros" es la categoría base (sin columna)
+    "P7": {"a": "Menos de 1 hora", "b": "Entre 1 y 2 horas",
+           "c": "Entre 2 y 3 horas",
+           "d": None},  # base: Más de 3 horas
+    "P8": {"a": "Una comida al día", "b": "Dos comidas al día",
+           "c": "Tres comidas al día",
+           "d": None},  # base: Cuatro o más comidas al día
     "P9": {"a": "Sí, con internet estable",
            "b": "Sí, pero a veces se corta o es lento",
-           "c": None,
-           "d": None},
-    "P10": {"a": None, "b": "Trabajo solo fines de semana o vacaciones",
+           "c": "Solo tengo acceso limitado (datos móviles o recargas)",
+           "d": None},  # base: No tengo acceso a internet en casa
+    "P10": {"a": "No trabajo",
+            "b": "Trabajo solo fines de semana o vacaciones",
             "c": "Trabajo algunas horas entre semana",
-            "d": "Trabajo todos los días después del colegio"},
-    "P11": {"a": None, "b": "Ayudo en casa, pero no interfiere con mis estudios",
+            "d": None},  # base: Trabajo todos los días después del colegio
+    "P11": {"a": "No tengo responsabilidades importantes en casa",
+            "b": "Ayudo en casa, pero no interfiere con mis estudios",
             "c": "Tengo bastantes y a veces interfieren con mis estudios",
-            "d": "Tengo muchas y casi siempre interfieren con mis estudios"},
+            "d": None},  # base: Tengo muchas y casi siempre interfieren
 }
+
+# Clases del modelo que significan "aprueba" (acepta True/1/texto)
+POSITIVAS = {"true", "1", "1.0", "aprueba", "aprobado", "si", "sí"}
 
 
 class Respuestas(BaseModel):
@@ -141,7 +151,10 @@ def predecir(curso: str, r: Respuestas):
     clave = normalizar(curso)
     modelo = MODELOS.get(clave)
     if modelo is None:
-        raise HTTPException(404, f"Curso no disponible: {curso}")
+        raise HTTPException(
+            404,
+            f"Curso no disponible: {curso}. Disponibles: {list(MODELOS.keys())}",
+        )
 
     columnas = COLUMNAS[clave]
 
@@ -155,14 +168,15 @@ def predecir(curso: str, r: Respuestas):
             prefijo = nombre.split("_")[0]
             similares = [c.strip() for c in columnas
                          if c.strip().split("_")[0] == prefijo]
-            raise HTTPException(
-                500,
-                f"Columna no encontrada en el modelo: {nombre}. "
-                f"Columnas {prefijo} del modelo: {similares}",
-            )
+            msg = (f"Columna no encontrada en el modelo: {nombre}. "
+                   f"Columnas {prefijo} del modelo: {similares}")
+            print("ERROR:", msg)  # también en la terminal
+            raise HTTPException(500, msg)
         return idx[k]
 
     def activar(nombre):
+        # None = última opción de la pregunta = categoría base (todo en 0).
+        # Cualquier otra opción DEBE tener columna: si no, error claro.
         if nombre is not None:
             fila[columna(nombre)] = 1
 
@@ -176,7 +190,7 @@ def predecir(curso: str, r: Respuestas):
     if vive and any(c.strip().startswith("P2_") for c in columnas):
         activar(f"P2_{vive}")
 
-    # Padres (antes P2 y P3, ahora P3 y P4)
+    # Padres
     papa = elegir(NIVELES, r.nivel_academico_papa, "nivel_academico_papa")
     mama = elegir(NIVELES, r.nivel_academico_mama, "nivel_academico_mama")
     if papa:
@@ -200,21 +214,24 @@ def predecir(curso: str, r: Respuestas):
     # Predicción (si falla, el error real llega al navegador y a la terminal)
     try:
         X = pd.DataFrame([fila])[columnas]
-        pred = modelo.predict(X)[0]
         proba = modelo.predict_proba(X)[0]
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(500, f"Error del modelo: {type(e).__name__}: {e}")
 
-    # Label booleano: False = en riesgo, True = aprueba
-    en_riesgo = str(pred).lower() == "false"
-    probs = {str(c).lower(): float(p) for c, p in zip(modelo.classes_, proba)}
+    prob_aprueba = sum(
+        float(p) for c, p in zip(modelo.classes_, proba)
+        if str(c).strip().lower() in POSITIVAS
+    )
+    prob_riesgo = 1.0 - prob_aprueba
+    en_riesgo = prob_riesgo > prob_aprueba
 
     return {
         "en_riesgo": en_riesgo,
-        "prob_riesgo": round(probs.get("false", 0.0), 3),
-        "prob_aprueba": round(probs.get("true", 0.0), 3),
+        "prob_riesgo": round(prob_riesgo, 3),
+        "prob_aprueba": round(prob_aprueba, 3),
     }
+
 
 # ---------------------------------------------------------------
 # VARK (clasificación de estilo de aprendizaje)
