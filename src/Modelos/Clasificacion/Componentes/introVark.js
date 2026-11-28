@@ -1,9 +1,19 @@
-// src/components/clasificacion_logica.js
+// src/Modelos/Clasificacion/Componentes/introVark.js
+import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 function ClasificacionLogica() {
   const navigate = useNavigate();
   const { state } = useLocation();   // { curso, resultado }
+  const [grado, setGrado] = useState('');
+
+  const comenzar = () => {
+    if (!grado) {
+      alert('Por favor selecciona tu grado.');
+      return;
+    }
+    navigate('/vark-test', { state: { ...state, grado: Number(grado) } });
+  };
 
   return (
     <div style={styles.container}>
@@ -49,10 +59,25 @@ function ClasificacionLogica() {
           </ul>
         </div>
 
-        <button
-          style={styles.button}
-          onClick={() => navigate('/vark-test',{ state })}
-        >
+        <div style={styles.gradoBox}>
+          <label style={styles.gradoLabel} htmlFor="grado">
+            ¿En qué grado estás?
+          </label>
+          <select
+            id="grado"
+            value={grado}
+            onChange={(e) => setGrado(e.target.value)}
+            style={styles.select}
+          >
+            <option value="">Selecciona tu grado</option>
+            <option value="2">2.º de secundaria</option>
+            <option value="3">3.º de secundaria</option>
+            <option value="4">4.º de secundaria</option>
+            <option value="5">5.º de secundaria</option>
+          </select>
+        </div>
+
+        <button style={styles.button} onClick={comenzar}>
           Comenzar Test
         </button>
       </div>
@@ -143,6 +168,24 @@ const styles = {
     margin: 0,
     paddingLeft: '18px',
     lineHeight: '1.6',
+  },
+  gradoBox: {
+    marginBottom: '20px',
+    textAlign: 'left',
+  },
+  gradoLabel: {
+    fontSize: '14px',
+    color: '#374151',
+    fontWeight: 'bold',
+  },
+  select: {
+    width: '100%',
+    padding: '10px',
+    marginTop: '6px',
+    borderRadius: '8px',
+    border: '1px solid #d1d5db',
+    fontSize: '14px',
+    backgroundColor: '#fff',
   },
   button: {
     backgroundColor: '#2563eb',

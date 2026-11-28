@@ -276,3 +276,56 @@ def clasificar(datos: EntradaVark):
         "estilo": VARK["le"].inverse_transform([idx])[0],
         "probabilidades": {c: float(p) for c, p in zip(VARK["le"].classes_, proba)},
     }
+
+# ---------------------------------------------------------------
+# RECOMENDACIÓN DE METODOLOGÍA (SVM)
+# Si falla al cargar, NO afecta a la predicción ni a VARK.
+# ---------------------------------------------------------------
+RECO = None
+try:
+    _reco = joblib.load(MODELOS_DIR / "modelo_recomendacion_SVM.joblib")
+    RECO = {
+        "modelo": _reco["modelo"],
+        "clases": _reco["clases"],       # ABP-mini, Aula invertida, Cooperativo, Gamificación
+    }
+    print("Modelo de recomendación cargado:", RECO["clases"])
+except Exception as e:
+    print(f"ATENCIÓN: no se pudo cargar el modelo de recomendación: {type(e).__name__}: {e}")
+
+
+class EntradaReco(BaseModel):
+    respuestas: Dict[str, List[str]]   # igual que en /clasificar: {"1": ["V","K"], ...}
+    grado: int                         # 2 a 5
+
+
+@app.post("/recomendar")
+def recomendar(datos: EntradaReco):
+    if RECO is None:
+        raise HTTPException(503, "El modelo de recomendación no está disponible en este servidor")
+    if datos.grado < 2 or datos.grado > 5:
+        raise HTTPException(422, "El grado debe estar entre 2 y 5")
+
+    # Conteo de cada estilo (cada opción marcada cuenta 1)
+    cuenta = {"V": 0, "A": 0, "R": 0, "K": 0}
+    for letras in datos.respuestas.values():
+        for letra in letras:
+            if letra in cuenta:
+                cuenta[letra] += 1
+    total = sum(cuenta.values())
+    if total == 0:
+        raise HTTPException(422, "No hay respuestas marcadas")
+
+    # Mismas variables que en el entrenamiento: pV, pA, pR, pK, MARGEN, GRADO
+    orden = sorted(cuenta.values(), reverse=True)
+    margen = orden[0] - orden[1]
+    X = [[cuenta["V"] / total, cuenta["A"] / total, cuenta["R"] / total,
+          cuenta["K"] / total, margen, datos.grado]]
+
+    proba = RECO["modelo"].predict_proba(X)[0]
+    probs = {c: float(p) for c, p in zip(RECO["clases"], proba)}
+    mejor = max(probs, key=probs.get)
+    return {
+        "metodologia": mejor,
+        "probabilidades": probs,
+        "conteo_vark": cuenta,
+    }
