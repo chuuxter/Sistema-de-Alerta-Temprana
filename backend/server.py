@@ -14,7 +14,7 @@ from pydantic import BaseModel
 # ---------------------------------------------------------------
 BASE_DIR = Path(__file__).resolve().parent
 MODELOS_DIR = BASE_DIR / "Modelos_ML"   # carpeta junto a server.py
-PREFIJO = "rf_"                         # rf_Algebra.joblib -> curso "Algebra"
+PREFIJO = "lr_"                         # lr_Algebra.joblib -> curso "Algebra"
 
 app = FastAPI()
 app.add_middleware(

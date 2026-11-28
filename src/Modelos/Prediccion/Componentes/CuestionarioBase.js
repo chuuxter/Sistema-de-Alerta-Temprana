@@ -171,12 +171,6 @@ function CuestionarioBase({ nombreCurso }) {
 
             <p style={styles.resultadoTexto}>{info.texto}</p>
 
-            <p style={styles.resultadoProbs}>
-              Riesgo: {(probRiesgo * 100).toFixed(0)}%
-              {' · '}
-              Aprobación: {(probAprueba * 100).toFixed(0)}%
-            </p>
-
             <button
               style={styles.button}
               onClick={() =>
